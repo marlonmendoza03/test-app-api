@@ -141,6 +141,8 @@ cookies are Secure and use `SameSite=None` so a Vercel frontend can call an API
 hosted on a different domain. The production API must use HTTPS. Some browsers
 restrict third-party cookies; using custom frontend and API domains under the
 same registrable domain can avoid those restrictions.
+The short-lived OAuth state, nonce, and PKCE cookies use `SameSite=Lax` and
+`Path=/` so the Google top-level callback can send them back to the API.
 Users with sessions created before refresh-token support is deployed will need
 to sign in again once.
 

@@ -407,17 +407,32 @@ describe("authentication routes", () => {
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe(authorization.url);
     const cookies = response.headers["set-cookie"] as string[];
-    expect(cookies).toHaveLength(3);
-    expect(cookies.join(";")).toContain("google_oauth_state=");
-    expect(cookies.join(";")).toContain("google_oauth_verifier=");
-    expect(cookies.join(";")).toContain("google_oauth_nonce=");
+    const activeCookies = cookies.filter((value) => !value.includes("Max-Age=0"));
+    expect(activeCookies).toHaveLength(3);
+    expect(activeCookies.join(";")).toContain("google_oauth_state=");
+    expect(activeCookies.join(";")).toContain("google_oauth_verifier=");
+    expect(activeCookies.join(";")).toContain("google_oauth_nonce=");
+    expect(activeCookies.join(";")).toContain("Path=/");
+    expect(activeCookies.join(";")).toContain("SameSite=Lax");
+    expect(activeCookies.join(";")).toContain("HttpOnly");
+    expect(cookies.join(";")).toContain("Path=/auth/google/callback");
   });
 
   it("completes OAuth callback, redirects to the frontend, and sets the access cookie", async () => {
+    const login = await app.inject({
+      method: "GET",
+      url: "/auth/login",
+    });
+    const cookieHeader = (
+      login.headers["set-cookie"] as string[]
+    )
+      .filter((value) => !value.includes("Max-Age=0"))
+      .map((value) => value.split(";", 1)[0])
+      .join("; ");
     const response = await app.inject({
       method: "GET",
       url: "/auth/google/callback?code=auth-code&state=test-state",
-      headers: { cookie: oauthCookies },
+      headers: { cookie: cookieHeader },
     });
 
     expect(response.statusCode).toBe(302);
@@ -454,10 +469,15 @@ describe("authentication routes", () => {
       url: "/auth/google/callback?state=test-state",
       headers: { cookie: oauthCookies },
     });
+    const missingCookies = await app.inject({
+      method: "GET",
+      url: "/auth/google/callback?code=auth-code&state=test-state",
+    });
 
     expect(invalidState.statusCode).toBe(400);
     expect(denied.statusCode).toBe(401);
     expect(missingCode.statusCode).toBe(400);
+    expect(missingCookies.statusCode).toBe(400);
   });
 
   it("maps Google and account-link errors to their HTTP responses", async () => {

@@ -30,12 +30,16 @@ type GoogleCallbackRequest = FastifyRequest<{
 }>;
 
 const oauthCookieOptions = {
-  path: "/auth/google/callback",
+  path: "/",
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
-  sameSite:
-    process.env.NODE_ENV === "production" ? ("none" as const) : ("lax" as const),
+  sameSite: "lax" as const,
   maxAge: 10 * 60,
+};
+
+const legacyOauthCookieOptions = {
+  ...oauthCookieOptions,
+  path: "/auth/google/callback",
 };
 
 const accessCookieOptions = {
@@ -65,10 +69,18 @@ function statesMatch(expected: string, actual: string): boolean {
   );
 }
 
-function clearOAuthCookies(reply: FastifyReply): void {
-  reply.clearCookie(OAUTH_STATE_COOKIE, oauthCookieOptions);
-  reply.clearCookie(OAUTH_VERIFIER_COOKIE, oauthCookieOptions);
-  reply.clearCookie(OAUTH_NONCE_COOKIE, oauthCookieOptions);
+function clearOAuthCookies(
+  reply: FastifyReply,
+  options: typeof oauthCookieOptions,
+): void {
+  reply.clearCookie(OAUTH_STATE_COOKIE, options);
+  reply.clearCookie(OAUTH_VERIFIER_COOKIE, options);
+  reply.clearCookie(OAUTH_NONCE_COOKIE, options);
+}
+
+function clearAllOAuthCookies(reply: FastifyReply): void {
+  clearOAuthCookies(reply, oauthCookieOptions);
+  clearOAuthCookies(reply, legacyOauthCookieOptions);
 }
 
 function clearSessionCookies(reply: FastifyReply): void {
@@ -83,6 +95,7 @@ export async function googleLoginController(
   try {
     const authorization = createGoogleAuthorizationRequest();
 
+    clearOAuthCookies(reply, legacyOauthCookieOptions);
     reply.setCookie(OAUTH_STATE_COOKIE, authorization.state, oauthCookieOptions);
     reply.setCookie(
       OAUTH_VERIFIER_COOKIE,
@@ -109,7 +122,7 @@ export async function googleCallbackController(
   const codeVerifier = request.cookies[OAUTH_VERIFIER_COOKIE];
   const nonce = request.cookies[OAUTH_NONCE_COOKIE];
   const { code, state, error: providerError } = request.query;
-  clearOAuthCookies(reply);
+  clearAllOAuthCookies(reply);
 
   if (!stateCookie || !state || !statesMatch(stateCookie, state)) {
     return reply.code(400).send({ message: "Invalid OAuth state" });
