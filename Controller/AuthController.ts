@@ -116,6 +116,12 @@ export async function googleCallbackController(
   }
   const transaction = await consumeOAuthTransaction(state);
   if (!transaction) {
+    const accessToken = request.cookies[ACCESS_TOKEN_COOKIE];
+    if (accessToken && (await isAccessTokenActive(accessToken))) {
+      const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+      return reply.redirect(`${frontendUrl}/forms`);
+    }
+
     return reply.code(400).send({ message: "Invalid OAuth state" });
   }
   if (providerError) {

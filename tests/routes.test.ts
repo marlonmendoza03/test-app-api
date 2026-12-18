@@ -487,6 +487,20 @@ describe("authentication routes", () => {
     expect(missingState.statusCode).toBe(400);
   });
 
+  it("redirects a replayed callback when the browser already has an active session", async () => {
+    mockConsumeOAuthTransaction.mockResolvedValueOnce(null);
+    const response = await app.inject({
+      method: "GET",
+      url: "/auth/google/callback?code=already-used&state=consumed-state",
+      headers: { cookie: "access_token=valid-test-token" },
+    });
+
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe("http://localhost:5173/forms");
+    expect(mockIsAccessTokenActive).toHaveBeenCalledWith("valid-test-token");
+    expect(mockCompleteGoogleLogin).not.toHaveBeenCalled();
+  });
+
   it("maps Google and account-link errors to their HTTP responses", async () => {
     mockCompleteGoogleLogin.mockRejectedValueOnce(
       new MockGoogleAuthenticationError("Google authentication failed"),
