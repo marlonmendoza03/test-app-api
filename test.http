@@ -1,0 +1,69 @@
+@baseUrl = http://localhost:5000
+# Sign in through http://localhost:5173, then copy access_token and
+# refresh_token from DevTools > Network > a request > Request Headers > Cookie.
+# Keep the cookie values private; do not commit real values.
+@authCookie = access_token=replace_with_access_token; refresh_token=replace_with_refresh_token
+@refreshCookie = refresh_token=replace_with_refresh_token
+
+### Verify the access token
+GET {{baseUrl}}/auth/me HTTP/1.1
+Cookie: {{authCookie}}
+Accept: application/json
+
+### Rotate refresh token cookies manually
+# After success, update the cookie values above from the response's Set-Cookie headers.
+POST {{baseUrl}}/auth/refresh HTTP/1.1
+Cookie: {{refreshCookie}}
+Accept: application/json
+
+### Get a server-paginated page of forms
+GET {{baseUrl}}/forms?page=1&pageSize=10 HTTP/1.1
+Cookie: {{authCookie}}
+Accept: application/json
+
+### Create a form
+# @name createForm
+POST {{baseUrl}}/forms HTTP/1.1
+Cookie: {{authCookie}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "formName": "HTTP Test {{$guid}}",
+  "status": "Pending"
+}
+
+### Run the Create request first to populate formId
+@formId = {{createForm.response.body.$.formId}}
+
+### Get the created form
+GET {{baseUrl}}/forms/{{formId}} HTTP/1.1
+Cookie: {{authCookie}}
+Accept: application/json
+
+### Update the created form
+PUT {{baseUrl}}/forms/{{formId}} HTTP/1.1
+Cookie: {{authCookie}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "formName": "HTTP Test Updated {{$guid}}",
+  "status": "Pending"
+}
+
+### Attempt to update an approved form (expects 409)
+PUT {{baseUrl}}/forms/{{formId}} HTTP/1.1
+Cookie: {{authCookie}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "formName": "HTTP Test Conflict {{$guid}}",
+  "status": "Pending"
+}
+
+### Delete the created form
+DELETE {{baseUrl}}/forms/{{formId}} HTTP/1.1
+Cookie: {{authCookie}}
+Accept: application/json

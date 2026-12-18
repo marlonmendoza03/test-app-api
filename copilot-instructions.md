@@ -1,0 +1,7 @@
+- Stack: Fastify, TypeScript (ESM), Jest.
+- Separate app creation (`buildApp`) from `server.ts` so routes can be tested with `app.inject()`.
+- Validate request/response payloads using Fastify JSON schemas.
+- Keep route handlers thin; move business logic into typed services.
+- Always use parametarized SQL if using a Database to query
+- Use NUMERIC or integer centavos for money
+- Use Transactions for multi-step writes + audit logs
