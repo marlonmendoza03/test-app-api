@@ -1,4 +1,5 @@
 const developmentOrigins = ["http://localhost:5173"];
+const productionOrigins = ["https://umpisa.vercel.app"];
 
 export function getAllowedCorsOrigins(): string[] {
   const configuredOrigins =
@@ -9,7 +10,9 @@ export function getAllowedCorsOrigins(): string[] {
           .filter(Boolean);
   const origins =
     configuredOrigins ??
-    (process.env.NODE_ENV === "production" ? [] : developmentOrigins);
+    (process.env.NODE_ENV === "production"
+      ? productionOrigins
+      : developmentOrigins);
 
   for (const origin of origins) {
     let parsedOrigin: URL;

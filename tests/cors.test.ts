@@ -34,11 +34,12 @@ describe("CORS origins", () => {
     expect(isAllowedCorsOrigin("http://localhost:5173")).toBe(true);
   });
 
-  it("does not allow local origins by default in production", () => {
+  it("defaults production to the deployed Vercel UI origin", () => {
     process.env.NODE_ENV = "production";
     delete process.env.CORS_ORIGINS;
 
-    expect(getAllowedCorsOrigins()).toEqual([]);
+    expect(getAllowedCorsOrigins()).toEqual(["https://umpisa.vercel.app"]);
+    expect(isAllowedCorsOrigin("https://umpisa.vercel.app")).toBe(true);
     expect(isAllowedCorsOrigin("http://localhost:5173")).toBe(false);
   });
 

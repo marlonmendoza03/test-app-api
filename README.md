@@ -17,10 +17,9 @@ Users do not need to install Node.js or run Docker.
 
 ## Run with Docker Compose (developers)
 
-Docker Desktop with Docker Compose v2 is required. Copy `.env.example` to
-`.env` in this API project folder, then configure the database, Google OAuth,
-and JWT settings described under [Run locally](#run-locally) below. Do not
-commit `.env`.
+Docker Desktop with Docker Compose v2 is required. Create a `.env` file in this
+API project folder and configure the database, Google OAuth, and JWT settings
+described under [Run locally](#run-locally) below. Do not commit `.env`.
 
 Build and start the API container:
 
@@ -60,8 +59,7 @@ local PostgreSQL service—the API connects to the configured Supabase database.
    npm install
    ```
 
-2. Copy `.env.example` to `.env` in the project folder and fill in the required
-   values.
+2. Create a `.env` file in the project folder and add the required values.
 
    `DATABASE_URL` should be your Supabase PostgreSQL connection string.
    `JWT_SECRET` must be a private random value at least 32 bytes long. You can
@@ -99,17 +97,18 @@ limited to 100.
 ## CORS and browser requests
 
 In development, the default allowed frontend origin is exactly
-`http://localhost:5173`. In production, no origins are allowed unless
-`CORS_ORIGINS` is configured. It accepts a comma-separated list of exact
-origins (no paths or trailing slashes), for example:
+`http://localhost:5173`. In production, the default allowed frontend origin is
+`https://umpisa.vercel.app`. `CORS_ORIGINS` can override either default and
+accepts a comma-separated list of exact origins (no paths or trailing slashes),
+for example:
 
 ```env
-CORS_ORIGINS=https://your-app.vercel.app
+CORS_ORIGINS=https://umpisa.vercel.app
 ```
 
 For local development, keep `CORS_ORIGINS=http://localhost:5173`. In Render,
-set `CORS_ORIGINS` to only the exact Vercel origin when it is available. Avoid
-wildcard origins. Browser requests that use the JWT cookie must include
+set both `FRONTEND_URL` and `CORS_ORIGINS` to `https://umpisa.vercel.app`.
+Avoid wildcard origins. Browser requests that use the JWT cookie must include
 credentials, for example:
 
 ```js
@@ -167,8 +166,8 @@ for development and is not used by Render.
    - `GOOGLE_CLIENT_SECRET`
    - `GOOGLE_CALLBACK_URL=https://<your-render-service>.onrender.com/auth/google/callback`
    - `JWT_SECRET` — a private random value of at least 32 bytes.
-   - `FRONTEND_URL=https://<your-vercel-host>`
-   - `CORS_ORIGINS=https://<your-vercel-host>`
+   - `FRONTEND_URL=https://umpisa.vercel.app`
+   - `CORS_ORIGINS=https://umpisa.vercel.app`
    - `NODE_ENV=production`
 
    The application listens on Render's injected `PORT` and binds to
@@ -176,9 +175,8 @@ for development and is not used by Render.
    different Render port.
 
 4. Add the deployed HTTPS callback URL as an authorized redirect URI in the
-   Google Cloud OAuth client. Set `CORS_ORIGINS` to the exact Vercel origin
-   (scheme included, no trailing slash). Include preview deployment origins
-   only if you intend to allow them.
+   Google Cloud OAuth client. Include preview deployment origins in
+   `CORS_ORIGINS` only if you intend to allow them.
 5. Deploy the service and open
    `https://<your-render-service>.onrender.com/auth/login` to check Google
    sign-in. The callback redirects to `FRONTEND_URL`. The API continues to use

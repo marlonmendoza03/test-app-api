@@ -3,7 +3,6 @@ dist/
 coverage/
 .env
 .env.*
-!.env.example
 .vercel/
 *.log
 npm-debug.log*
