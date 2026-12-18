@@ -296,6 +296,48 @@ describe("AuthService OAuth", () => {
   });
 });
 
+describe("AuthService OAuth transactions", () => {
+  it("stores the OAuth state as a hash with a short expiration", async () => {
+    await authService.storeOAuthTransaction(
+      "oauth-state",
+      "pkce-verifier",
+      "oauth-nonce",
+    );
+
+    expect(mockDbQuery).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('DELETE FROM "OAuthTransaction"'),
+    );
+    expect(mockDbQuery).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('INSERT INTO "OAuthTransaction"'),
+      [
+        createHash("sha256").update("oauth-state").digest("hex"),
+        "pkce-verifier",
+        "oauth-nonce",
+        expect.any(Date),
+      ],
+    );
+  });
+
+  it("consumes the OAuth transaction by deleting its hashed state", async () => {
+    mockDbQuery.mockResolvedValueOnce({
+      rows: [{ codeVerifier: "stored-verifier", nonce: "stored-nonce" }],
+    });
+
+    await expect(
+      authService.consumeOAuthTransaction("oauth-state"),
+    ).resolves.toEqual({
+      codeVerifier: "stored-verifier",
+      nonce: "stored-nonce",
+    });
+    expect(mockDbQuery).toHaveBeenCalledWith(
+      expect.stringContaining('DELETE FROM "OAuthTransaction"'),
+      [createHash("sha256").update("oauth-state").digest("hex")],
+    );
+  });
+});
+
 describe("AuthService JWT", () => {
   it("accepts active JWTs and checks the revocation table", async () => {
     const token = await signTestToken();

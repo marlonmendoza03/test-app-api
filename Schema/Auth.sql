@@ -17,6 +17,14 @@ CREATE TABLE IF NOT EXISTS "RevokedJwt" (
   "ExpiresAt" TIMESTAMPTZ NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS "OAuthTransaction" (
+  "StateHash" CHAR(64) PRIMARY KEY,
+  "CodeVerifier" TEXT NOT NULL,
+  "Nonce" TEXT NOT NULL,
+  "ExpiresAt" TIMESTAMPTZ NOT NULL,
+  "CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS "RefreshToken" (
   "TokenHash" CHAR(64) PRIMARY KEY,
   "FamilyId" UUID NOT NULL,

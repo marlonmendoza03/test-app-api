@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { isAllowedCorsOrigin } from "../Config/cors.ts";
 import { GoogleAccountLinkError, getUserInformation } from "../Services/UserService.ts";
@@ -13,12 +12,14 @@ import {
   REFRESH_TOKEN_COOKIE,
   REFRESH_TOKEN_TTL_SECONDS,
   completeGoogleLogin,
+  consumeOAuthTransaction,
   createGoogleAuthorizationRequest,
   getActiveAccessTokenPayload,
   isAccessTokenActive,
   revokeAccessToken,
   revokeRefreshToken,
   rotateRefreshToken,
+  storeOAuthTransaction,
 } from "../Services/AuthService.ts";
 
 type GoogleCallbackRequest = FastifyRequest<{
@@ -60,15 +61,6 @@ const refreshCookieOptions = {
   maxAge: REFRESH_TOKEN_TTL_SECONDS,
 };
 
-function statesMatch(expected: string, actual: string): boolean {
-  const expectedBuffer = Buffer.from(expected);
-  const actualBuffer = Buffer.from(actual);
-  return (
-    expectedBuffer.length === actualBuffer.length &&
-    timingSafeEqual(expectedBuffer, actualBuffer)
-  );
-}
-
 function clearOAuthCookies(
   reply: FastifyReply,
   options: typeof oauthCookieOptions,
@@ -95,14 +87,12 @@ export async function googleLoginController(
   try {
     const authorization = createGoogleAuthorizationRequest();
 
-    clearOAuthCookies(reply, legacyOauthCookieOptions);
-    reply.setCookie(OAUTH_STATE_COOKIE, authorization.state, oauthCookieOptions);
-    reply.setCookie(
-      OAUTH_VERIFIER_COOKIE,
+    clearAllOAuthCookies(reply);
+    await storeOAuthTransaction(
+      authorization.state,
       authorization.codeVerifier,
-      oauthCookieOptions,
+      authorization.nonce,
     );
-    reply.setCookie(OAUTH_NONCE_COOKIE, authorization.nonce, oauthCookieOptions);
 
     return reply.redirect(authorization.url);
   } catch (error) {
@@ -118,24 +108,29 @@ export async function googleCallbackController(
   request: GoogleCallbackRequest,
   reply: FastifyReply,
 ) {
-  const stateCookie = request.cookies[OAUTH_STATE_COOKIE];
-  const codeVerifier = request.cookies[OAUTH_VERIFIER_COOKIE];
-  const nonce = request.cookies[OAUTH_NONCE_COOKIE];
   const { code, state, error: providerError } = request.query;
   clearAllOAuthCookies(reply);
 
-  if (!stateCookie || !state || !statesMatch(stateCookie, state)) {
+  if (!state) {
+    return reply.code(400).send({ message: "Invalid OAuth state" });
+  }
+  const transaction = await consumeOAuthTransaction(state);
+  if (!transaction) {
     return reply.code(400).send({ message: "Invalid OAuth state" });
   }
   if (providerError) {
     return reply.code(401).send({ message: "Google sign-in was not completed" });
   }
-  if (!code || !codeVerifier || !nonce) {
+  if (!code) {
     return reply.code(400).send({ message: "Google callback is missing required values" });
   }
 
   try {
-    const session = await completeGoogleLogin(code, codeVerifier, nonce);
+    const session = await completeGoogleLogin(
+      code,
+      transaction.codeVerifier,
+      transaction.nonce,
+    );
     reply.setCookie(ACCESS_TOKEN_COOKIE, session.token, accessCookieOptions);
     reply.setCookie(
       REFRESH_TOKEN_COOKIE,

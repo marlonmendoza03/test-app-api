@@ -42,6 +42,11 @@ export interface AuthSession {
   refreshExpiresIn: number;
 }
 
+export interface OAuthTransaction {
+  codeVerifier: string;
+  nonce: string;
+}
+
 export class AuthConfigurationError extends Error {
   constructor(message: string) {
     super(message);
@@ -124,6 +129,47 @@ export function createGoogleAuthorizationRequest(): {
   });
 
   return { url, state, nonce, codeVerifier };
+}
+
+export async function storeOAuthTransaction(
+  state: string,
+  codeVerifier: string,
+  nonce: string,
+): Promise<void> {
+  const pool = getDatabasePool();
+  await pool.query(`
+    DELETE FROM "OAuthTransaction"
+    WHERE "ExpiresAt" <= NOW()
+  `);
+  await pool.query(
+    `
+      INSERT INTO "OAuthTransaction" ("StateHash", "CodeVerifier", "Nonce", "ExpiresAt")
+      VALUES ($1, $2, $3, $4)
+    `,
+    [
+      hashToken(state),
+      codeVerifier,
+      nonce,
+      new Date(Date.now() + 10 * 60 * 1000),
+    ],
+  );
+}
+
+export async function consumeOAuthTransaction(
+  state: string,
+): Promise<OAuthTransaction | null> {
+  const result = await getDatabasePool().query<
+    QueryResultRow & OAuthTransaction
+  >(
+    `
+      DELETE FROM "OAuthTransaction"
+      WHERE "StateHash" = $1 AND "ExpiresAt" > NOW()
+      RETURNING "CodeVerifier" AS "codeVerifier", "Nonce" AS "nonce"
+    `,
+    [hashToken(state)],
+  );
+
+  return result.rows[0] ?? null;
 }
 
 export async function completeGoogleLogin(
@@ -226,7 +272,7 @@ function createRefreshToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
-function hashRefreshToken(token: string): string {
+function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
@@ -246,7 +292,7 @@ async function storeRefreshToken(
       INSERT INTO "RefreshToken" ("TokenHash", "FamilyId", "UserId", "ExpiresAt")
       VALUES ($1, $2, $3, $4)
     `,
-    [hashRefreshToken(token), familyId, userId, expiresAt],
+    [hashToken(token), familyId, userId, expiresAt],
   );
 }
 
@@ -363,7 +409,7 @@ export async function rotateRefreshToken(
         WHERE rt."TokenHash" = $1
         FOR UPDATE OF rt
       `,
-      [hashRefreshToken(refreshToken)],
+      [hashToken(refreshToken)],
     );
     const currentToken = result.rows[0];
 
@@ -433,7 +479,7 @@ export async function rotateRefreshToken(
           AND "UsedAt" IS NULL
           AND "RevokedAt" IS NULL
       `,
-      [hashRefreshToken(refreshToken)],
+      [hashToken(refreshToken)],
     );
     if (consumed.rowCount !== 1) {
       throw new Error("Refresh token was not consumed exactly once");
@@ -445,7 +491,7 @@ export async function rotateRefreshToken(
         VALUES ($1, $2, $3, $4)
       `,
       [
-        hashRefreshToken(nextRefreshToken),
+        hashToken(nextRefreshToken),
         currentToken.familyId,
         currentToken.userId,
         currentToken.expiresAt,
@@ -517,6 +563,6 @@ export async function revokeRefreshToken(token: string): Promise<void> {
         WHERE "TokenHash" = $1
       )
     `,
-    [hashRefreshToken(token)],
+    [hashToken(token)],
   );
 }

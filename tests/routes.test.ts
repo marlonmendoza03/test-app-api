@@ -70,6 +70,12 @@ const mockRotateRefreshToken = jest.fn<
     refreshExpiresIn: number;
   } | null>
 >();
+const mockStoreOAuthTransaction = jest.fn<
+  (state: string, codeVerifier: string, nonce: string) => Promise<void>
+>();
+const mockConsumeOAuthTransaction = jest.fn<
+  (state: string) => Promise<{ codeVerifier: string; nonce: string } | null>
+>();
 
 class MockDuplicateFormNameError extends Error {}
 class MockGoogleAccountLinkError extends Error {}
@@ -108,6 +114,8 @@ jest.unstable_mockModule("../Services/AuthService.ts", () => ({
   revokeAccessToken: mockRevokeAccessToken,
   revokeRefreshToken: mockRevokeRefreshToken,
   rotateRefreshToken: mockRotateRefreshToken,
+  storeOAuthTransaction: mockStoreOAuthTransaction,
+  consumeOAuthTransaction: mockConsumeOAuthTransaction,
 }));
 
 const [{ default: Fastify }, { default: cookie }, { default: routes }] =
@@ -153,6 +161,11 @@ beforeEach(async () => {
   );
   mockGetActiveAccessTokenPayload.mockResolvedValue({ sub: "7" });
   mockCreateGoogleAuthorizationRequest.mockReturnValue(authorization);
+  mockStoreOAuthTransaction.mockResolvedValue(undefined);
+  mockConsumeOAuthTransaction.mockResolvedValue({
+    codeVerifier: "test-verifier",
+    nonce: "test-nonce",
+  });
   mockCompleteGoogleLogin.mockResolvedValue({
     user: testUser,
     token: "issued-test-token",
@@ -395,10 +408,7 @@ describe("protected API routes", () => {
 });
 
 describe("authentication routes", () => {
-  const oauthCookies =
-    "google_oauth_state=test-state; google_oauth_verifier=test-verifier; google_oauth_nonce=test-nonce";
-
-  it("starts OAuth login and sets state, verifier, and nonce cookies", async () => {
+  it("starts OAuth login with a stored transaction and clears legacy cookies", async () => {
     const response = await app.inject({
       method: "GET",
       url: "/auth/login",
@@ -407,32 +417,30 @@ describe("authentication routes", () => {
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe(authorization.url);
     const cookies = response.headers["set-cookie"] as string[];
-    const activeCookies = cookies.filter((value) => !value.includes("Max-Age=0"));
-    expect(activeCookies).toHaveLength(3);
-    expect(activeCookies.join(";")).toContain("google_oauth_state=");
-    expect(activeCookies.join(";")).toContain("google_oauth_verifier=");
-    expect(activeCookies.join(";")).toContain("google_oauth_nonce=");
-    expect(activeCookies.join(";")).toContain("Path=/");
-    expect(activeCookies.join(";")).toContain("SameSite=Lax");
-    expect(activeCookies.join(";")).toContain("HttpOnly");
-    expect(cookies.join(";")).toContain("Path=/auth/google/callback");
+    expect(cookies).toHaveLength(6);
+    expect(cookies.join(";")).toContain("google_oauth_state=");
+    expect(cookies.join(";")).toContain("google_oauth_verifier=");
+    expect(cookies.join(";")).toContain("google_oauth_nonce=");
+    expect(cookies.join(";")).toContain("Max-Age=0");
+    expect(
+      cookies.filter((value) => value.includes("Path=/;")).length,
+    ).toBe(3);
+    expect(
+      cookies.filter((value) =>
+        value.includes("Path=/auth/google/callback;"),
+      ).length,
+    ).toBe(3);
+    expect(mockStoreOAuthTransaction).toHaveBeenCalledWith(
+      "test-state",
+      "test-verifier",
+      "test-nonce",
+    );
   });
 
-  it("completes OAuth callback, redirects to the frontend, and sets the access cookie", async () => {
-    const login = await app.inject({
-      method: "GET",
-      url: "/auth/login",
-    });
-    const cookieHeader = (
-      login.headers["set-cookie"] as string[]
-    )
-      .filter((value) => !value.includes("Max-Age=0"))
-      .map((value) => value.split(";", 1)[0])
-      .join("; ");
+  it("completes OAuth callback from the stored state and sets session cookies", async () => {
     const response = await app.inject({
       method: "GET",
       url: "/auth/google/callback?code=auth-code&state=test-state",
-      headers: { cookie: cookieHeader },
     });
 
     expect(response.statusCode).toBe(302);
@@ -451,33 +459,32 @@ describe("authentication routes", () => {
       "test-verifier",
       "test-nonce",
     );
+    expect(mockConsumeOAuthTransaction).toHaveBeenCalledWith("test-state");
   });
 
-  it("rejects invalid OAuth state, provider denial, and incomplete callback data", async () => {
+  it("rejects unknown OAuth state, provider denial, and incomplete callback data", async () => {
+    mockConsumeOAuthTransaction.mockResolvedValueOnce(null);
     const invalidState = await app.inject({
       method: "GET",
       url: "/auth/google/callback?code=auth-code&state=wrong",
-      headers: { cookie: oauthCookies },
     });
     const denied = await app.inject({
       method: "GET",
       url: "/auth/google/callback?error=access_denied&state=test-state",
-      headers: { cookie: oauthCookies },
     });
     const missingCode = await app.inject({
       method: "GET",
       url: "/auth/google/callback?state=test-state",
-      headers: { cookie: oauthCookies },
     });
-    const missingCookies = await app.inject({
+    const missingState = await app.inject({
       method: "GET",
-      url: "/auth/google/callback?code=auth-code&state=test-state",
+      url: "/auth/google/callback?code=auth-code",
     });
 
     expect(invalidState.statusCode).toBe(400);
     expect(denied.statusCode).toBe(401);
     expect(missingCode.statusCode).toBe(400);
-    expect(missingCookies.statusCode).toBe(400);
+    expect(missingState.statusCode).toBe(400);
   });
 
   it("maps Google and account-link errors to their HTTP responses", async () => {
@@ -487,7 +494,6 @@ describe("authentication routes", () => {
     const invalidGoogleLogin = await app.inject({
       method: "GET",
       url: "/auth/google/callback?code=bad-code&state=test-state",
-      headers: { cookie: oauthCookies },
     });
     expect(invalidGoogleLogin.statusCode).toBe(401);
 
@@ -497,7 +503,6 @@ describe("authentication routes", () => {
     const linkConflict = await app.inject({
       method: "GET",
       url: "/auth/google/callback?code=auth-code&state=test-state",
-      headers: { cookie: oauthCookies },
     });
     expect(linkConflict.statusCode).toBe(409);
   });

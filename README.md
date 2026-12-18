@@ -126,8 +126,8 @@ browser-origin check.
 
 - `GET /auth/login` starts Google sign-in. Open
   `http://localhost:5000/auth/login` in a browser during local development.
-- `GET /auth/google/callback` handles Google's redirect and sets the access and
-  refresh cookies.
+- `GET /auth/google/callback` consumes the matching OAuth transaction and sets
+  the access and refresh cookies.
 - `POST /auth/refresh` rotates the refresh cookie and issues a new access
   cookie. The UI calls this automatically once after an API request receives
   `401`, then retries that request once.
@@ -141,8 +141,10 @@ cookies are Secure and use `SameSite=None` so a Vercel frontend can call an API
 hosted on a different domain. The production API must use HTTPS. Some browsers
 restrict third-party cookies; using custom frontend and API domains under the
 same registrable domain can avoid those restrictions.
-The short-lived OAuth state, nonce, and PKCE cookies use `SameSite=Lax` and
-`Path=/` so the Google top-level callback can send them back to the API.
+OAuth state, nonce, and PKCE verifier are stored server-side in a single-use
+transaction that expires after 10 minutes. The callback consumes that
+transaction, so OAuth validation does not depend on the browser returning
+temporary state cookies.
 Users with sessions created before refresh-token support is deployed will need
 to sign in again once.
 
